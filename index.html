@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1d1c19">
+<meta name="robots" content="noindex">
+<title>Oficina OS · demonstração</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #f2efe7; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #espera { margin: 0; padding: 24px; font: 16px system-ui, sans-serif; color: #1d1c19; }
+</style>
+</head>
+<body>
+<p id="espera">Carregando a demonstração…</p>
+<script src="wasm_exec.js"></script>
+<script>
+// Shell of the browser demo. The app (oficina.wasm) renders each page as HTML;
+// this file shows it in an iframe and routes links and forms back to the app.
+// Static hosts cannot answer POST, so nothing here reaches a server.
+var atual = '/'; // path of the page on screen: the target of forms without an action
+var espera = document.getElementById('espera');
+
+// Added to every page: hands clicks and form submits to this shell.
+var GANCHO = '<script>addEventListener("click",function(e){parent.clique(e)});' +
+  'addEventListener("submit",function(e){parent.envio(e)})<\/script>';
+
+function mostrar(metodo, url, corpo, empilhar) {
+  var r = oficina(metodo, url, corpo);
+  for (var i = 0; r.destino && i < 5; i++) { // follow redirects, as a browser does
+    metodo = 'GET'; url = r.destino; r = oficina('GET', url, '');
+  }
+  atual = url;
+  if (metodo === 'GET') history[empilhar ? 'pushState' : 'replaceState'](null, '', '#' + url);
+  var tela = document.createElement('iframe');
+  tela.title = 'Oficina OS';
+  tela.srcdoc = r.html.replaceAll('"/static/', '"static/') + GANCHO;
+  tela.onload = function () { // drop the previous pages only when the new one is ready
+    espera.hidden = true;
+    while (tela.previousElementSibling.tagName === 'IFRAME') tela.previousElementSibling.remove();
+  };
+  document.body.append(tela);
+}
+
+function clique(e) {
+  var a = e.target.closest('a[href^="/"]');
+  if (!a || e.defaultPrevented) return;
+  e.preventDefault();
+  mostrar('GET', a.getAttribute('href'), '', true);
+}
+
+function envio(e) {
+  e.preventDefault();
+  var botao = e.submitter;
+  var dados = new URLSearchParams(new FormData(e.target));
+  if (botao && botao.name) dados.append(botao.name, botao.value);
+  var acao = (botao && botao.getAttribute('formaction')) || e.target.getAttribute('action') || atual;
+  mostrar('POST', acao, dados.toString(), true);
+}
+
+function doEndereco() { // "#/os/3" in the address bar -> "/os/3"
+  mostrar('GET', location.hash.indexOf('#/') === 0 ? location.hash.slice(1) : '/', '', false);
+}
+function pronto() { doEndereco(); } // called by the app when it is ready
+addEventListener('popstate', doEndereco);
+
+var go = new Go();
+WebAssembly.instantiateStreaming(fetch('oficina.wasm'), go.importObject)
+  .then(function (r) { go.run(r.instance); })
+  .catch(function (erro) {
+    espera.textContent = 'Não foi possível abrir a demonstração: ' + erro;
+  });
+</script>
+</body>
+</html>
